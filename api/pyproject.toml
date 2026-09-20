@@ -1,0 +1,20 @@
+[project]
+name = "api"
+version = "0.1.0"
+description = "Issues short-lived, self-verifying JWTs for the country-exit proxy"
+requires-python = ">=3.14"
+dependencies = [
+    "litestar>=2.14",
+    "granian>=2.0",
+    "msgspec>=0.19",
+    "sqlalchemy[asyncio]>=2.0",
+    "aiosqlite>=0.20",
+    "lib",
+]
+
+[tool.uv.sources]
+lib = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11.19,<0.13.0"]
+build-backend = "uv_build"

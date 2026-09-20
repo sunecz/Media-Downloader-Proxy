@@ -1,0 +1,4 @@
+{
+	"include": [ "api", "lib", "squid" ],
+	"typeCheckingMode": "standard"
+}

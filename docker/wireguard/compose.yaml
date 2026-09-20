@@ -1,0 +1,53 @@
+services:
+  squid:
+    build:
+      context: ../..
+      dockerfile: docker/squid/Dockerfile
+    container_name: "${CONTAINER_NAME}-squid"
+    restart: unless-stopped
+    network_mode: service:wireguard
+    depends_on:
+      wireguard:
+        condition: service_healthy
+    environment:
+      - COUNTRY_CODE
+      - JWT_PUBLIC_KEYS
+      - IP_HASH_KEY
+      - DOMAINS_DB_PATH
+      - DNS_UPSTREAM
+    # Must cover squid.conf's max_filedescriptors.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - ../../country/${COUNTRY}/default.html:/usr/share/squid/errors/templates/ERR_INVALID_URL:ro
+      - ../squid/squid.conf:/etc/squid/squid.conf:ro
+      - ${HOST_DOMAINS_DB_PATH}:${DOMAINS_DB_PATH}:ro
+
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: "${CONTAINER_NAME}"
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    volumes:
+      - ${HOST_WG0_CONF}:/config/wg_confs/wg0.conf:ro
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv6.conf.all.disable_ipv6=0
+    ports:
+      - "127.0.0.1:${PROXY_PORT}:3128/tcp"
+    # Tunnel-up check (see README, Kill switch & DNS); squid's depends_on waits on this.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wg show wg0 >/dev/null && curl -fsS --max-time 5 --interface wg0 -o /dev/null ${TUNNEL_CHECK_URL:-https://1.1.1.1/cdn-cgi/trace}",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 3s
+      retries: 2

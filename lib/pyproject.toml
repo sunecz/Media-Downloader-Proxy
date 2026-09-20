@@ -1,0 +1,13 @@
+[project]
+name = "lib"
+version = "0.1.0"
+description = "Shared JWT core (jwt_eddsa) for the proxy"
+requires-python = ">=3.14"
+dependencies = [
+    "msgspec>=0.19",
+    "cryptography>=42",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.19,<0.13.0"]
+build-backend = "uv_build"

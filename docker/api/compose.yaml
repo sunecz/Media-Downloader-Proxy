@@ -1,0 +1,22 @@
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: docker/api/Dockerfile
+    container_name: "${CONTAINER_NAME}"
+    restart: unless-stopped
+    environment:
+      - JWT_PRIVATE_KEY
+      - IP_HASH_KEY
+      - VALID_COUNTRIES
+      - DB_PATH
+      - TOKEN_TTL_SECONDS
+      - TRUST_X_FORWARDED_FOR
+      - GRANIAN_WORKERS
+    volumes:
+      # Whole directory, not just DB_PATH's file: WAL mode's
+      # -wal/-shm siblings must reach the host too, or a crash
+      # before a checkpoint loses committed rows (see README).
+      - ${HOST_DB_DIR}:/opt/proxy/api/runtime
+    ports:
+      - "127.0.0.1:${API_PORT}:8000/tcp"

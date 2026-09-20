@@ -1,0 +1,33 @@
+# Reference for the WireGuard client config each country needs - not a
+# file this project expects to find anywhere; it embeds a private key,
+# so it belongs outside the repo, same as the env vars (see README,
+# Environment variables). Fill in [Interface]/[Peer] values, and point
+# HOST_WG0_CONF at it.
+#
+# Keep AllowedIPs as 0.0.0.0/0, ::/0 (needed for wg-quick to set the
+# fwmark the PostUp/PreDown rules match on), and keep those lines
+# verbatim - they're the kill switch (see README, Kill switch & DNS):
+# without them a down/not-yet-up tunnel falls back to routing out the
+# docker bridge instead of failing closed. ESTABLISHED,RELATED keeps
+# replies to inbound connections arriving via the docker bridge working;
+# everything else non-wg0 is rejected.
+#
+# IPv4-only provider (no ::/0)? The ip6tables rule has nothing to match -
+# set net.ipv6.conf.all.disable_ipv6=1 in compose.yaml's sysctls instead.
+
+[Interface]
+PrivateKey = <your private key>
+Address = <your address>/32
+DNS = <optional; Squid ignores this and uses DNS_UPSTREAM/unbound instead
+  (see README, Kill switch & DNS) - only affects this container directly>
+
+PostUp   = iptables  -I OUTPUT ! -o %i -m mark ! --mark $(wg show %i fwmark) -m addrtype ! --dst-type LOCAL -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
+PostUp   = ip6tables -I OUTPUT ! -o %i -m mark ! --mark $(wg show %i fwmark) -m addrtype ! --dst-type LOCAL -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
+PreDown  = iptables  -D OUTPUT ! -o %i -m mark ! --mark $(wg show %i fwmark) -m addrtype ! --dst-type LOCAL -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
+PreDown  = ip6tables -D OUTPUT ! -o %i -m mark ! --mark $(wg show %i fwmark) -m addrtype ! --dst-type LOCAL -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
+
+[Peer]
+PublicKey = <provider's public key>
+Endpoint = <provider's endpoint>:<port>
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
