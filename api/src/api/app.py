@@ -15,6 +15,7 @@ import msgspec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from litestar import Litestar, Request, get
 from litestar.exceptions import HTTPException
+from litestar.logging import LoggingConfig
 from litestar.response import Response
 from sqlalchemy import delete, event, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -233,4 +234,8 @@ async def issue_token(country: str, request: Request) -> Response[TokenResponse]
     )
 
 
-app = Litestar(route_handlers=[issue_token], lifespan=[_lifespan])
+app = Litestar(
+    route_handlers=[issue_token],
+    lifespan=[_lifespan],
+    logging_config=LoggingConfig(log_exceptions="always"),
+)
