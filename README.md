@@ -60,6 +60,10 @@ implementation shared by `api/` and `squid/` - see Hand-rolled JWT for why it's 
 Creates a SQLite DB from `setup/proxy.sql` if one doesn't already exist. `runtime/domains.db` starts
 empty - add domains before starting a stack.
 
+Squid reads this file (bind-mounted `:ro`) as its unprivileged `proxy` user (see Squid wiring) -
+make it world-readable before first start (e.g. `chmod 644 runtime/domains.db`), or Squid can't
+open it and the container fails to start.
+
 Run it again wherever `api/` is deployed, with the `api` target and its own path (matching that
 deployment's `DB_PATH`), e.g. `./setup/init-db.sh api runtime/api.db` for the default paths in
 `api/.env.example` - a separate service, not part of either compose stack.
@@ -164,11 +168,12 @@ that file for the build itself, same two-stage recipe as `docker/api/Dockerfile`
 `proxy` user, which can't reach uv's default `/root/.local`.
 
 ```
-auth_param basic program /opt/proxy/.venv/bin/python3 -u -m squid.auth_helper
-external_acl_type domain_check ... /opt/proxy/.venv/bin/python3 -u -m squid.domain_check_helper
+auth_param basic program /bin/sh -c "exec /opt/proxy/.venv/bin/python3 -u -m squid.auth_helper"
+external_acl_type domain_check ... /bin/sh -c "exec ... python3 -u -m squid.domain_check_helper"
 ```
 
-See `squid.conf` for the full lines and per-rule rationale.
+See `squid.conf` for the full lines and per-rule rationale (including why they're routed through
+`/bin/sh -c`).
 
 The image also installs `unbound` and wraps the base image's `ENTRYPOINT` with `entrypoint.sh`,
 which ties Squid's startup to the WireGuard tunnel (see Kill switch & DNS).
