@@ -35,6 +35,9 @@ render_unbound_conf() {
 
     {
         echo "server:"
+        # Ubuntu's unbound defaults to chroot "/etc/unbound", breaking the
+        # absolute tls-cert-bundle path below - already isolated, disable it.
+        echo "    chroot: \"\""
         echo "    interface: 127.0.0.1"
         echo "    interface: ::1"
         echo "    do-ip4: yes"
@@ -57,7 +60,10 @@ render_unbound_conf() {
 wait_for_wg0
 render_unbound_conf
 
-unbound -c /etc/unbound/unbound.conf &
+# -d: without it, unbound daemonizes and the backgrounded process
+# exits right after forking - the liveness check below would misread
+# that as a crash.
+unbound -d -c /etc/unbound/unbound.conf &
 unbound_pid=$!
 
 # Give unbound a moment to bind before Squid starts resolving through it.
@@ -70,17 +76,23 @@ fi
 /usr/local/bin/entrypoint.sh "$@" &
 squid_pid=$!
 
+# access_log writes to a real file (squid.conf) - mirror it into this
+# script's own, already-inherited stdout. -F waits for/follows it.
+mkdir -p /var/log/squid
+tail -qF /var/log/squid/access.log &
+tail_pid=$!
+
 shutdown() {
     log "shutting down"
-    kill -TERM "$squid_pid" "$unbound_pid" 2>/dev/null
-    wait "$squid_pid" "$unbound_pid" 2>/dev/null
+    kill -TERM "$squid_pid" "$unbound_pid" "$tail_pid" 2>/dev/null
+    wait "$squid_pid" "$unbound_pid" "$tail_pid" 2>/dev/null
 }
 trap 'shutdown; exit 0' TERM INT
 
 while true; do
     if ! kill -0 "$squid_pid" 2>/dev/null; then
         log "squid exited, shutting down"
-        kill -TERM "$unbound_pid" 2>/dev/null
+        kill -TERM "$unbound_pid" "$tail_pid" 2>/dev/null
         exit 1
     fi
     if ! wg_present; then

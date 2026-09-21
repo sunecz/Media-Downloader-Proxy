@@ -28,3 +28,7 @@ RUN chmod +x /opt/proxy/entrypoint.sh
 
 WORKDIR /
 ENTRYPOINT ["/opt/proxy/entrypoint.sh"]
+# Base image's default (overriding ENTRYPOINT above reset CMD to empty).
+# Without -N, squid daemonizes and its launcher exits right after
+# forking - entrypoint.sh then misreads that as a crash.
+CMD ["-f", "/etc/squid/squid.conf", "-NYC"]
