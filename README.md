@@ -233,6 +233,21 @@ Requires the upstream to send the PROXY protocol, `require-proxy-header`, and
 `proxy_protocol_access allow all` (safe - this port is only reachable from `127.0.0.1`) - without
 all three, `%>a` is the upstream's own IP and the check silently no-ops.
 
+#### Local testing
+
+`curl -x` can't send the PROXY header (`--haproxy-protocol` only applies to the destination), so go
+through `setup/proxy-protocol-shim.py`, which prepends one and forwards to Squid. The client IP it
+claims must be the one the API sees; with the API in Docker that's its network's gateway, not
+`127.0.0.1` (a mismatch gets a `403`):
+
+```bash
+GATEWAY=$(docker inspect prx-api --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}')
+setup/proxy-protocol-shim.py "$GATEWAY" 8001 &   # <client-ip> <squid-port> [listen-port=9001]
+
+TOKEN=$(curl -s http://127.0.0.1:8000/tokens/cz | jq -r .token)
+curl -x http://127.0.0.1:9001 -U "$TOKEN:x" https://suneweb.net/util/ip
+```
+
 ### Issuance policy
 
 `app.py` hands out at most one live token per `(hashed client, country)`: a request while the
