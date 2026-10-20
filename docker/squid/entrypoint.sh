@@ -23,7 +23,7 @@ wait_for_wg0() {
 }
 
 render_unbound_conf() {
-    local upstream="${DNS_UPSTREAM:-194.242.2.2@853#dns.mullvad.net 2a07:e340::2@853#dns.mullvad.net}"
+    local upstream="${DNS_UPSTREAM:-9.9.9.10@853#dns10.quad9.net 149.112.112.10@853#dns10.quad9.net 2620:fe::10@853#dns10.quad9.net 2620:fe::fe:10@853#dns10.quad9.net}"
     local tls_upstream=no entry forward_addrs=""
     for entry in $upstream; do
         case "$entry" in

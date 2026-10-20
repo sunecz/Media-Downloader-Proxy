@@ -99,7 +99,7 @@ Each country also needs a WireGuard client config, filled in from
 | `DOMAINS_DB_PATH`       | Squid (`domain_check_helper.py`)              | domains DB path inside the container                                                     |
 | `HOST_DOMAINS_DB_PATH`  | compose                                       | host path bind-mounted read-only to `DOMAINS_DB_PATH`                                    |
 | `HOST_WG0_CONF`         | compose                                       | host path to that country's WireGuard client config (see WireGuard config)               |
-| `DNS_UPSTREAM`          | Squid (`entrypoint.sh`, unbound)              | optional, space-separated resolvers; defaults to Mullvad DoT (see Kill switch & DNS)     |
+| `DNS_UPSTREAM`          | Squid (`entrypoint.sh`, unbound)              | optional, space-separated resolvers; defaults to Quad9 DoT (see Kill switch & DNS)       |
 | `TUNNEL_CHECK_URL`      | compose (wireguard healthcheck)               | optional, default `https://1.1.1.1/cdn-cgi/trace`                                        |
 | `PROXY_PORT`            | each country's stack                          | per-stack port                                                                           |
 | `CONTAINER_NAME`        | each stack (proxy or API)                     | per-stack container naming                                                               |
@@ -336,7 +336,7 @@ that off:
    wireguard container's own traffic (see `docker/wireguard/wg0.conf.example` for the exact rules).
 
 DNS follows the same rule: `dns_nameservers 127.0.0.1` points Squid at a local `unbound` that
-`entrypoint.sh` configures from `DNS_UPSTREAM` (defaults to Mullvad DoT) - never the netns's
+`entrypoint.sh` configures from `DNS_UPSTREAM` (defaults to Quad9's unfiltered DoT, `dns10.quad9.net`) - never the netns's
 inherited `resolv.conf`.
 
 ### Public API by design
