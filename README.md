@@ -272,6 +272,22 @@ Matching is exact, not suffix-based:
 This avoids suffix matching turning a shared-hosting domain (S3, GitHub Pages, etc.) into a wildcard
 for attacker-registrable subdomains.
 
+### Detecting a rejected domain (Proxy-Status)
+
+An authenticated request to a non-allowlisted destination gets a `403` carrying an
+[RFC 9209](https://www.rfc-editor.org/rfc/rfc9209.html) header (Squid doesn't emit one itself, so
+`squid.conf` adds it via `reply_header_add`):
+
+```
+Proxy-Status: proxy; error=http_request_denied; details="domain not allowed"
+```
+
+For plain HTTP clients should treat `403` + `error=http_request_denied` as "the proxy refused this
+domain", distinct from an origin's own 403. For HTTPS the same response is the failed `CONNECT`
+(e.g. Java's `Tunnel failed, got: 403`), where most clients can't read headers. Only the
+domain-allowlist denial is tagged; other denials (bad port, private range, concurrency) are not. The
+header is informational, not authoritative (RFC 9209 §2).
+
 ### Access logging
 
 `logformat` logs one extra field: `%{tag}note` - `<ip_hash[:16]>/<sub[:16]>` (or `-/-` if the token
