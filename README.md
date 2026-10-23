@@ -10,12 +10,14 @@ own WireGuard tunnel.
    short-lived, self-verifying JWT (EdDSA/Ed25519) whose `sub` claim is a hash of the client's IP
    (`jwt_eddsa.hash_ip`, keyed by `IP_HASH_KEY`), bound to the requested country.
 2. The client uses the JWT as the **username** of the proxy's HTTP Basic auth (password is ignored).
-3. Squid (`docker/squid/squid.conf`), per country, verifies the request via two helpers in `squid/`:
+3. Squid (`docker/squid/squid.conf`), per country, verifies the request via three helpers in `squid/`:
    - `auth_helper.py` - checks the JWT's signature (against this node's public keys), expiry,
      country, and (hashing the real client IP as seen via the PROXY protocol) the `sub` claim - one
      decode, all checks.
    - `domain_check_helper.py` - checks the destination against an allowlist in a read-only SQLite DB
      (`allowed_domains`, `setup/proxy.sql`).
+   - `sni_check_helper.py` - for HTTPS tunnels, checks the TLS SNI against the CONNECT host (see
+     SNI enforcement).
 4. Allowed requests go out through that country's WireGuard tunnel
    (`network_mode: service:wireguard`), but only once the tunnel is confirmed up, and only ever
    resolving DNS through it (see Kill switch & DNS).
@@ -33,7 +35,7 @@ implementation shared by `api/` and `squid/` - see Hand-rolled JWT for why it's 
   API).
 - `api/.env.example` - reference for the vars `api/` needs (see Environment variables).
 - `lib/` - the shared JWT code (`jwt_eddsa.py`), used by both `api/` and `squid/`.
-- `squid/` - the two Squid external-helper scripts (see Squid wiring).
+- `squid/` - the Squid external-helper scripts (see Squid wiring).
 - `docker/api/Dockerfile` - builds the API image (see Building the API image).
 - `docker/api/compose.yaml` - the API's own compose stack (see Running the API).
 - `docker/squid/squid.conf` - Squid config shared verbatim by every country; the distinction lives
@@ -248,6 +250,15 @@ TOKEN=$(curl -s http://127.0.0.1:8000/tokens/cz | jq -r .token)
 curl -x http://127.0.0.1:9001 -U "$TOKEN:x" https://suneweb.net/util/ip
 ```
 
+To check SNI enforcement, pick the SNI independently of the CONNECT host. A matching SNI completes
+the handshake; a mismatched or missing one is closed:
+
+```bash
+openssl s_client -proxy 127.0.0.1:9001 -proxy_user "$TOKEN" -proxy_pass x \
+    -connect suneweb.net:443 -servername suneweb.net </dev/null
+# same, with -servername <other-name> (mismatch), and with -noservername
+```
+
 ### Issuance policy
 
 `app.py` hands out at most one live token per `(hashed client, country)`: a request while the
@@ -272,6 +283,40 @@ Matching is exact, not suffix-based:
 This avoids suffix matching turning a shared-hosting domain (S3, GitHub Pages, etc.) into a wildcard
 for attacker-registrable subdomains.
 
+### SNI enforcement
+
+After `CONNECT a.example:443`, a client could send a ClientHello for another name and reach whatever
+answers for it at `a.example`'s address. So every CONNECT that passed the other checks is forwarded to
+a loopback-only second port of the same Squid (`127.0.0.1:3129`). It peeks at the ClientHello
+(nothing is decrypted) and `sni_check_helper.py` requires an SNI equal to the CONNECT host
+(case-insensitive, trailing dot ignored). The host is already allowlisted by then, so no allowlist
+lookup is needed. Anything else is closed (`ssl_bump terminate`). Plain HTTP has no SNI. A mismatch is closed
+without explanation: normal clients (e.g. Java's `HttpClient`) send the CONNECT host as SNI.
+
+#### Why a second port
+
+On an `ssl-bump` port, Squid answers a CONNECT that `http_access` denies with `200` and an error page
+over TLS using the port's certificate, without consulting `ssl_bump`. That would replace the plain
+`403` + `Proxy-Status` with a TLS handshake and expose the throwaway cert. So the client-facing port
+(3128) has no `ssl-bump`; only the second port does. There, `http_access` allows CONNECT and the
+checks (public destination, SNI) are `ssl_bump` conditions, so a failure terminates. It has no
+allowlist of its own, so it must stay loopback-only and unpublished.
+
+- The `cache_peer` name `sni-gate.invalid` resolves to `127.0.0.1` via `unbound` (`entrypoint.sh`);
+  a literal IP is probed before the port listens, leaving the peer dead for seconds after each start.
+- Credentials aren't forwarded. Throttling, `one_at_a_time` and access logging happen on 3128 only.
+
+Consequences:
+
+- A CONNECT to an IP literal is denied - SNI can't carry an IP.
+- ECH is effectively forbidden: its visible SNI is the provider's `public_name`, not the CONNECT host.
+- Non-TLS bytes inside a CONNECT to 443 are dropped.
+- A failed SNI check is a closed connection after the `200` - no `403` or `Proxy-Status`.
+- Not covered: CDN domain fronting (SNI `a`, then `Host: b` inside the encrypted stream).
+
+Needs Squid's OpenSSL build (`squid-openssl`) and, on the port, a throwaway certificate generated at
+build time and never presented.
+
 ### Detecting a rejected domain (Proxy-Status)
 
 An authenticated request to a non-allowlisted destination gets a `403` carrying an
@@ -284,7 +329,8 @@ Proxy-Status: proxy; error=http_request_denied; details="domain not allowed"
 
 For plain HTTP clients should treat `403` + `error=http_request_denied` as "the proxy refused this
 domain", distinct from an origin's own 403. For HTTPS the same response is the failed `CONNECT`
-(e.g. Java's `Tunnel failed, got: 403`), where most clients can't read headers. Only the
+(e.g. Java's `Tunnel failed, got: 403`), where most clients can't read headers. (A tunnel that passed
+this check but fails the SNI check is just closed - see SNI enforcement.) Only the
 domain-allowlist denial is tagged; other denials (bad port, private range, concurrency) are not. The
 header is informational, not authoritative (RFC 9209 §2).
 

@@ -49,6 +49,8 @@ render_unbound_conf() {
         echo "    verbosity: 1"
         echo "    prefetch: yes"
         echo "    tls-cert-bundle: /etc/ssl/certs/ca-certificates.crt"
+        # squid.conf's cache_peer name (a literal IP gets probed before the port listens).
+        echo "    local-data: \"sni-gate.invalid. 30 IN A 127.0.0.1\""
         echo
         echo "forward-zone:"
         echo "    name: \".\""
