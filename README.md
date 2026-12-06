@@ -272,6 +272,26 @@ residential `/64` gives a client 2^64 addresses to rotate through otherwise. IPv
 Squid's own `maxconn 1` (see Concurrency limit caveat) is still per exact address regardless - a
 Squid limitation, not a choice made here.
 
+### Dual-stack clients
+
+A token is bound to the address it was requested from, and IPv4 and plain IPv6 hash differently
+(see IP binding). A client with both families can fetch its token over one and reach the proxy over
+the other, and gets a `407` right after being issued a token.
+
+That `407` carries the same kind of header as Detecting a rejected domain:
+
+```
+Proxy-Status: proxy; error=http_request_denied; details="token IP mismatch"
+```
+
+It is only sent when the token is otherwise valid (signature, expiry, country) - garbage or expired
+tokens get a plain `407`. It covers any address mismatch, not only a different family.
+
+Client contract: on a `407` with `token IP mismatch`, request a new token over the **same address
+family used to reach the proxy** and retry once. Alternatively, connect to the token API and the
+proxy over the same family from the start. Nothing here is server-side-fixable: the proxy can't
+know the client's other address.
+
 ### Domain matching rules
 
 Matching is exact, not suffix-based:
@@ -376,6 +396,19 @@ Two Squid defaults are overridden:
 - `authenticate_ttl 20 minutes` - the bucket lives as long as its `Auth::User` object; Squid's
   1-hour default would outlive a token for no reason. Set to 2x `TOKEN_TTL_SECONDS`'s default - a
   literal, since `squid.conf` has no other channel to that value.
+
+### Tunnel lifetime
+
+`client_lifetime 20 minutes` and `read_timeout 20 minutes` (with `authenticate_ttl`, above) are all
+2x `TOKEN_TTL_SECONDS`'s default, so a tunnel can't outlive its token by much and expiry/revocation
+take effect. Edit all three if `TOKEN_TTL_SECONDS` changes.
+
+- `client_lifetime` is the one that matters: it closes even busy tunnels (Squid's default is 1 day).
+- `read_timeout` only closes idle ones (the default is 15 minutes); a stream with keepalives, like
+  Firestore's, rarely hits it.
+
+Clients must reconnect cleanly: long-lived streams are cut at the limit, with a fresh token if
+needed.
 
 Delay pools throttling CONNECT-tunneled traffic requires a modern Squid version.
 

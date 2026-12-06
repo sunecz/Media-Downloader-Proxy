@@ -84,6 +84,7 @@ def main() -> None:
 
         tag = "-/-"
         ok = False
+        ip_mismatch = False
         try:
             # Fields: token, password (ignored), client IP (key_extras).
             parts = line.split(" ", 2)
@@ -96,17 +97,21 @@ def main() -> None:
 
             claims = jwt_eddsa.decode(token, public_keys)
             tag = f"{ip_hash[:16]}/{claims.sub[:16]}"
-            ok = (
-                claims.country == country
-                and hmac.compare_digest(claims.sub, ip_hash)
-            )
+            if claims.country == country:
+                ok = hmac.compare_digest(claims.sub, ip_hash)
+                # Otherwise-valid token from another address: lets squid.conf
+                # tag the 407 for a dual-stack client (see README).
+                ip_mismatch = not ok
         except jwt_eddsa.JWTError:
             pass
         except Exception as e:
             # Deny, don't crash this worker (see README).
             print(f"unexpected error: {e}", file=sys.stderr, flush=True)
 
-        print(f"{'OK' if ok else 'ERR'} tag={tag}", flush=True)
+        reply = f"{'OK' if ok else 'ERR'} tag={tag}"
+        if ip_mismatch:
+            reply += " proxy_status=ip_mismatch"
+        print(reply, flush=True)
 
 
 if __name__ == "__main__":
