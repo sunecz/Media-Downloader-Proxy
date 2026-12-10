@@ -269,7 +269,7 @@ rows every `TOKEN_TTL_SECONDS`.
 
 IPv6 clients are bucketed by `/64`, not exact address, for both issuance and the IP-lock - a
 residential `/64` gives a client 2^64 addresses to rotate through otherwise. IPv4 stays exact.
-Squid's own `maxconn 1` (see Concurrency limit caveat) is still per exact address regardless - a
+Squid's own `maxconn 2` (see Concurrency limit caveat) is still per exact address regardless - a
 Squid limitation, not a choice made here.
 
 ### Dual-stack clients
@@ -324,7 +324,7 @@ allowlist of its own, so it must stay loopback-only and unpublished.
 
 - The `cache_peer` name `sni-gate.invalid` resolves to `127.0.0.1` via `unbound` (`entrypoint.sh`);
   a literal IP is probed before the port listens, leaving the peer dead for seconds after each start.
-- Credentials aren't forwarded. Throttling, `one_at_a_time` and access logging happen on 3128 only.
+- Credentials aren't forwarded. Throttling, `client_conn_limit` and access logging happen on 3128 only.
 
 Consequences:
 
@@ -372,9 +372,11 @@ whoever happens to reach the port.
 
 ### Concurrency limit caveat
 
-`one_at_a_time` (`maxconn 1`) limits each source IP to one in-flight connection, approximating one
-concurrent request per token. Known gaps: clients sharing a CGNAT IP share the limit, and this ACL
-stays per exact address even for IPv6, where issuance and the IP-lock are per-`/64`.
+`client_conn_limit` (`maxconn 2`) limits each client IP to two connections, which also counts idle
+keep-alive tunnels. Squid can't key on the token, but tokens are IP-locked, so this approximates a
+limit per token. HTTP/2 requests to one host share a tunnel, so two connections allow two hosts at
+a time. Known gaps: clients sharing a CGNAT IP share the limit, and this ACL stays per exact address
+even for IPv6, where issuance and the IP-lock are per-`/64`.
 
 ### Bandwidth limiting
 
@@ -382,7 +384,7 @@ TLS passthrough means Squid's delay pools are the only lever against an authenti
 throughput.
 
 Uses a **Class 4** pool - per-authenticated-user (the "user" _is_ the JWT) - with
-aggregate/network/individual tiers `none`, since the IP-lock and `one_at_a_time` already cover
+aggregate/network/individual tiers `none`, since the IP-lock and `client_conn_limit` already cover
 per-IP/per-connection limits.
 
 Cap: `32000/524288` (bytes/sec restore/max) = 256 kbit/s steady, 512 KB burst, ~16s refill from
